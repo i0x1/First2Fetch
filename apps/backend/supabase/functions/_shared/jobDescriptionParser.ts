@@ -28,7 +28,8 @@ const SITE_PROVIDER_QUERY_SELECTORS: Record<SiteProvider, SiteProviderQuerySelec
     ],
   },
   [SiteProvider.indeed]: {
-    description: ['#JobDescriptionUpdatesText', '#jobDescriptionText'],
+    // upstream also reads 'p.error-description', but that would save an error message as the description
+    description: ['#JobDescriptionUpdatesText', '#jobDescriptionText', '.simple-job-description-html'],
   },
   [SiteProvider.remoteok]: {
     description: ['.description'],
@@ -244,17 +245,15 @@ function parseIndeedJobDescription({ html }: { html: string }): JobDescriptionUp
 
   // helpers
   function extractFromScriptTag() {
-    const globalDataMatch = html.match(/window\._initialData\s*=\s*({.*?});?\s*(?=\n|$|<\/script>)/s);
+    const document = new DOMParser().parseFromString(html, 'text/html');
+    if (!document) return;
 
-    if (globalDataMatch) {
-      let globalData: any;
-      try {
-        globalData = JSON.parse(globalDataMatch[1]);
-      } catch {
-        // Indeed can embed JavaScript object syntax rather than JSON. Use the
-        // visible description below instead of failing the entire job.
-        return undefined;
-      }
+    // Indeed can render multiple scripts that assign `window._initialData`, and some are plain
+    // JS object literals (not valid JSON), so try each one and skip those that don't parse.
+    for (const script of Array.from(document.querySelectorAll('script')) as Element[]) {
+      const globalData = parseInitialData(script.textContent);
+      if (!globalData) continue;
+
       // Extract job data from the hostQueryExecutionResult
       const jobData = globalData?.hostQueryExecutionResult?.data?.jobData?.results?.[0]?.job;
 
@@ -343,6 +342,31 @@ function parseIndeedJobDescription({ html }: { html: string }): JobDescriptionUp
   return {
     description,
   };
+}
+
+/**
+ * Read the JSON object that a script assigns to `window._initialData`, if it is valid JSON.
+ */
+function parseInitialData(scriptContent: string): any {
+  const assignment = scriptContent.match(/window\._initialData\s*=\s*(?={)/);
+  if (!assignment) return undefined;
+
+  const value = scriptContent.slice(assignment.index! + assignment[0].length);
+  const candidates = [
+    value.slice(0, value.lastIndexOf('}') + 1),
+    // the script can have more statements after the assignment
+    value.match(/^{.*?}(?=;?\s*(?:\n|$))/s)?.[0],
+  ];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    try {
+      return JSON.parse(candidate);
+    } catch {
+      // not valid JSON (e.g. a JS object literal)
+    }
+  }
+
+  return undefined;
 }
 
 /**
