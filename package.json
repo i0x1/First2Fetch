@@ -13,6 +13,7 @@
   },
   "packageManager": "pnpm@10.19.0",
   "scripts": {
+    "deploy:functions": "cd apps/backend && supabase functions deploy",
     "debug:edge": "npx supabase functions serve --inspect-mode run",
     "gitPreCommit": "npx lint-staged --relative",
     "gitCommitMessage": "echo \"commit message lint disabled\"",

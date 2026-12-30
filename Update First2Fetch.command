@@ -10,8 +10,8 @@ fail() {
 }
 
 [[ "$(uname -s)" == Darwin ]] || fail 'This updater runs on macOS only.'
-[[ "$(git branch --show-current)" == codex/jd-analytics ]] || fail 'Open the codex/jd-analytics checkout before updating.'
-[[ -z "$(git status --porcelain)" ]] || fail 'This checkout has local changes. Save or commit them before updating.'
+[[ "$(git branch --show-current)" == main ]] || fail 'Switch to the main branch before updating.'
+[[ -z "$(git status --porcelain --untracked-files=no)" ]] || fail 'This checkout has local changes. Save or commit them before updating.'
 [[ -s apps/desktopProbe/.env ]] || fail 'Desktop configuration is missing.'
 
 if [[ -f "$HOME/.nvm/nvm.sh" ]]; then
@@ -34,7 +34,7 @@ if (!env.SUPABASE_PUBLISHABLE_KEY && !env.SUPABASE_KEY) {
 JS
 
 print 'Fetching the latest saved changes...'
-git fetch origin codex/jd-analytics
+git fetch origin main
 git merge --ff-only FETCH_HEAD
 
 print 'Building the desktop app...'
