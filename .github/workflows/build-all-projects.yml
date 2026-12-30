@@ -1,10 +1,20 @@
 name: Build and Test
 
+# Runs only the checks that a change can break:
+# - Edge functions or libraries/core changed: Deno type check and tests.
+# - A workspace project changed: lint, test and build for it and the projects that depend on it.
+# - Dependencies changed, and every Monday: security audit.
+# Changes to documentation start nothing. A manual run, or a change to this file, checks everything.
+
 on:
   push:
     branches: [main]
+    paths-ignore: ['**/*.md', 'docs/**', '.claude/**']
   pull_request:
     branches: [main]
+    paths-ignore: ['**/*.md', 'docs/**', '.claude/**']
+  schedule:
+    - cron: '0 14 * * 1'
   workflow_dispatch:
 
 permissions:
@@ -17,33 +27,89 @@ concurrency:
 jobs:
   quality:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 10
     env:
       CI: true
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
 
-      - name: Setup pnpm
+      - name: Find what changed
+        id: changed
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          out() { echo "$1=$2" | tee -a "$GITHUB_OUTPUT"; }
+
+          if [ "$EVENT" = schedule ]; then
+            out all false; out functions false; out projects false; out dependencies true
+            exit 0
+          fi
+
+          # A pull request is checked out as a merge commit, so its first parent is the base branch.
+          base=""
+          if [ "$EVENT" = pull_request ]; then base="$(git rev-parse HEAD^1)"; fi
+          if [ "$EVENT" = push ] && git merge-base --is-ancestor "$BEFORE" HEAD 2>/dev/null; then base="$BEFORE"; fi
+
+          if [ -z "$base" ] || ! git diff --quiet "$base" HEAD -- .github/workflows/build-all-projects.yml; then
+            out all true; out functions true; out projects true; out dependencies true
+            exit 0
+          fi
+
+          changed() { if git diff --quiet "$base" HEAD -- "$@"; then echo false; else echo true; fi; }
+          out all false
+          out base "$base"
+          out functions "$(changed apps/backend/supabase/functions libraries/core)"
+          out projects "$(changed apps libraries '*.json' '*.yaml' '*.mjs' '*.js' '*.ts' ':!apps/backend/supabase')"
+          out dependencies "$(changed pnpm-lock.yaml ':(glob)**/package.json')"
+
+      - name: Set up Deno
+        if: steps.changed.outputs.functions == 'true'
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+          cache: true
+
+      - name: Check and test edge functions
+        if: steps.changed.outputs.functions == 'true'
+        working-directory: apps/backend/supabase/functions
+        env:
+          SUPABASE_URL: http://localhost
+          SUPABASE_SERVICE_ROLE_KEY: test
+        run: |
+          deno check --no-lock --config deno.json */index.ts
+          deno test --no-lock -A --config deno.json _shared
+
+      - name: Set up pnpm
+        if: steps.changed.outputs.projects == 'true' || steps.changed.outputs.dependencies == 'true'
         uses: pnpm/action-setup@v4
 
       - name: Set up Node.js
+        if: steps.changed.outputs.projects == 'true' || steps.changed.outputs.dependencies == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'pnpm'
+          cache: pnpm
 
       - name: Install dependencies
+        if: steps.changed.outputs.projects == 'true'
         run: pnpm install --frozen-lockfile
 
-      - name: Lint
-        run: pnpm lint
+      - name: Lint, test and build changed projects
+        if: steps.changed.outputs.projects == 'true' && steps.changed.outputs.all != 'true'
+        env:
+          BASE: ${{ steps.changed.outputs.base }}
+        run: pnpm exec nx affected -t lint test build --base="$BASE" --head=HEAD --exclude=@first2apply/backend
 
-      - name: Test
-        run: pnpm test
-
-      - name: Build all projects
-        run: pnpm build
+      - name: Lint, test and build all projects
+        if: steps.changed.outputs.all == 'true'
+        run: pnpm exec nx run-many -t lint test build --exclude=@first2apply/backend
 
       - name: Audit production dependencies
+        if: steps.changed.outputs.dependencies == 'true'
         run: pnpm audit --prod --audit-level high
