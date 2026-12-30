@@ -17,7 +17,7 @@ if [[ -s "$HOME/.nvm/nvm.sh" ]]; then
 fi
 
 command -v node >/dev/null 2>&1 || fail "Node.js is not installed. Install Node.js 22, then run this file again."
-[[ "$(node -p 'process.versions.node.split(`.`)[0]')" == "22" ]] || fail "This app needs Node.js 22. The active version is $(node --version). Install Node.js 22 or enable it with nvm."
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major === 22 && minor >= 12 ? 0 : 1)' || fail "This app needs Node.js 22.12 or a later 22 release. The active version is $(node --version). Install Node.js 22 or enable it with nvm."
 command -v pnpm >/dev/null 2>&1 || fail "pnpm is not installed. Install pnpm 10, then run this file again."
 [[ -f apps/desktopProbe/.env ]] || fail "apps/desktopProbe/.env is missing. Restore the local app configuration before starting."
 [[ -d node_modules ]] || fail "Dependencies are missing. From this folder, run: pnpm install"

@@ -31,6 +31,9 @@ it('captures LinkedIn job data from the document response without an HTTPS proto
   await vi.waitFor(() => {
     expect(consumeRuntimeData(url).linkedin?.comoRehydration).toBe('window.jobs = [1]');
   });
-  expect(sendCommand).toHaveBeenCalledWith('Network.enable');
+  expect(sendCommand).toHaveBeenCalledWith(
+    'Network.enable',
+    expect.objectContaining({ enableDurableMessages: true }),
+  );
   expect(sendCommand).toHaveBeenCalledWith('Network.getResponseBody', { requestId: 'document-1' });
 });

@@ -18,7 +18,7 @@ if [[ -f "$HOME/.nvm/nvm.sh" ]]; then
   source "$HOME/.nvm/nvm.sh"
   nvm use 22 >/dev/null || fail 'Node.js 22 is not installed in nvm.'
 fi
-[[ "$(node -p 'process.versions.node.split(".")[0]')" == 22 ]] || fail 'Node.js 22 is required.'
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major === 22 && minor >= 12 ? 0 : 1)' || fail 'Node.js 22.12 or a later 22 release is required.'
 command -v pnpm >/dev/null || fail 'pnpm is not installed.'
 
 node - <<'JS'
