@@ -47,7 +47,15 @@ export function installLinkedInCapture(contents: WebContents): void {
       })
       .catch((): void => {});
   });
-  void debuggerSession.sendCommand('Network.enable').catch((): void => {});
+  // Since Electron 41 each navigation gets a new renderer document, which discards response
+  // bodies before getResponseBody can read them. Durable messages keep them available.
+  void debuggerSession
+    .sendCommand('Network.enable', {
+      maxTotalBufferSize: 50_000_000,
+      maxResourceBufferSize: 20_000_000,
+      enableDurableMessages: true,
+    })
+    .catch((): void => {});
 }
 
 function isLinkedInJobsUrl(value: string): boolean {
