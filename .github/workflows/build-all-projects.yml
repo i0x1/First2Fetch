@@ -3,7 +3,7 @@ name: Build and Test
 # Runs only the checks that a change can break:
 # - Edge functions or libraries/core changed: Deno type check and tests.
 # - A workspace project changed: lint, test and build for it and the projects that depend on it.
-# - Dependencies changed, and every Monday: security audit.
+# - Dependencies changed: security audit, as a warning. The same audit can fail the Monday run.
 # Changes to documentation start nothing. A manual run, or a change to this file, checks everything.
 
 on:
@@ -65,7 +65,7 @@ jobs:
           out all false
           out base "$base"
           out functions "$(changed apps/backend/supabase/functions libraries/core)"
-          out projects "$(changed apps libraries '*.json' '*.yaml' '*.mjs' '*.js' '*.ts' ':!apps/backend/supabase')"
+          out projects "$(changed apps libraries ':(glob)*.json' ':(glob)*.yaml' ':(glob)*.mjs' ':(glob)*.js' ':(glob)*.ts' ':!apps/backend/supabase')"
           out dependencies "$(changed pnpm-lock.yaml ':(glob)**/package.json')"
 
       - name: Set up Deno
@@ -112,4 +112,6 @@ jobs:
 
       - name: Audit production dependencies
         if: steps.changed.outputs.dependencies == 'true'
+        # A new advisory can appear at any time, so it only fails the weekly run, not an unrelated change.
+        continue-on-error: ${{ github.event_name != 'schedule' }}
         run: pnpm audit --prod --audit-level high
